@@ -172,7 +172,7 @@ type SavedDefinition struct {
 	Version string
 }
 
-const definitions = "/policy-definitions"
+const definitions = "/policies/v2"
 
 func (c *Client) saved(ctx context.Context, method, path string, body any) (*SavedDefinition, error) {
 	var out struct {

@@ -14,7 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
-// fakeDefinitions stands in for /api/ext/v1/policy-definitions. Its normalize writes out one
+// fakeDefinitions stands in for /api/ext/v1/policies/v2. Its normalize writes out one
 // default, description, so a definition that leaves it out reads back different but equivalent.
 type fakeDefinitions struct {
 	mu        sync.Mutex
@@ -40,7 +40,7 @@ func (f *fakeDefinitions) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body) //nolint:errcheck // GET and DELETE carry no body
-	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/ext/v1/policy-definitions"), "/")
+	id := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/ext/v1/policies/v2"), "/")
 	reply := func(policy map[string]any) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"policy": policy}) //nolint:errcheck // test server
 	}
