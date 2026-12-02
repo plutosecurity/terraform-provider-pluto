@@ -9,15 +9,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
 // ManagedBy is written on every policy this provider creates or updates.
 const ManagedBy = "terraform"
-
-// StatusDeleting is reported by a policy whose deletion has not finished.
-const StatusDeleting = "deleting"
 
 var ErrNotFound = errors.New("policy not found")
 
@@ -45,21 +43,51 @@ type Tool struct {
 	DisplayName string `json:"display_name"`
 }
 
+// Condition is one row of a condition group. Connector is empty on the first row.
+type Condition struct {
+	Field     string   `json:"field"`
+	Values    []string `json:"values"`
+	Connector *string  `json:"connector"`
+}
+
+// ConditionGroup selects items by condition, and names the integration that enforces it.
+type ConditionGroup struct {
+	Conditions      []Condition `json:"conditions"`
+	EnforcementTool string      `json:"enforcement_tool"`
+	MdmTarget       *string     `json:"mdm_target"`
+	SelectionMode   *string     `json:"selection_mode"`
+}
+
+type Tag struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Policy is both the write body and the read shape. Category and EnforcementTool are not sent on update.
 type Policy struct {
-	ID              string     `json:"id,omitempty"`
-	Name            string     `json:"name"`
-	Description     *string    `json:"description"`
-	Category        string     `json:"category,omitempty"`
-	PolicyType      string     `json:"policy_type"`
-	EnforcementTool *string    `json:"enforcement_tool,omitempty"`
-	Enabled         bool       `json:"enabled"`
-	CustomMessage   *string    `json:"custom_message"`
-	NotifyEndUser   bool       `json:"notify_end_user"`
-	TargetedScopes  []Selector `json:"targeted_scopes"`
-	SelectedTools   *[]Tool    `json:"selected_tools,omitempty"`
-	ManagedBy       *string    `json:"managed_by"`
-	Status          string     `json:"status,omitempty"`
+	ID              string  `json:"id,omitempty"`
+	Name            string  `json:"name"`
+	Description     *string `json:"description"`
+	Category        string  `json:"category,omitempty"`
+	PolicyType      string  `json:"policy_type"`
+	EnforcementTool *string `json:"enforcement_tool,omitempty"`
+	// EnforcementTools is sent instead of EnforcementTool when the condition groups name the integrations.
+	EnforcementTools []string          `json:"enforcement_tools,omitempty"`
+	Enabled          bool              `json:"enabled"`
+	CustomMessage    *string           `json:"custom_message"`
+	NotifyEndUser    bool              `json:"notify_end_user"`
+	TargetedScopes   []Selector        `json:"targeted_scopes"`
+	SelectedTools    *[]Tool           `json:"selected_tools,omitempty"`
+	ConditionGroups  *[]ConditionGroup `json:"extension_condition_groups,omitempty"`
+	AutoUpdate       *bool             `json:"auto_update,omitempty"`
+	ManagedBy        *string           `json:"managed_by"`
+}
+
+func (c *Client) ListTags(ctx context.Context, entityType string) ([]Tag, error) {
+	var out struct {
+		Items []Tag `json:"items"`
+	}
+	return out.Items, c.do(ctx, http.MethodGet, "/tags?entity_type="+url.QueryEscape(entityType), nil, &out)
 }
 
 func (c *Client) GetPolicy(ctx context.Context, id string) (*Policy, error) {
@@ -89,7 +117,7 @@ func (c *Client) DeletePolicy(ctx context.Context, id string) error {
 func stamp(p Policy) Policy {
 	managedBy := ManagedBy
 	p.ManagedBy = &managedBy
-	p.ID, p.Status = "", ""
+	p.ID = ""
 	return p
 }
 

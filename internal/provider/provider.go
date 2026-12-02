@@ -77,7 +77,7 @@ func (p *plutoProvider) Resources(context.Context) []func() resource.Resource {
 }
 
 func (p *plutoProvider) DataSources(context.Context) []func() datasource.DataSource {
-	return nil
+	return []func() datasource.DataSource{NewTagDataSource}
 }
 
 func valueOrEnv(v types.String, env string) string {
