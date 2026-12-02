@@ -217,7 +217,7 @@ moved {
 
 func TestUncoveredToolsWarnWithoutFailingThePlan(t *testing.T) {
 	api, srv := newFakeDefinitions(t)
-	api.uncovered = []map[string]any{{"name": "Atlas", "category": "AI Browsers"}}
+	api.uncovered = []map[string]any{{"name": "Example tool", "category": "Example category"}}
 	const data = "data.pluto_policy_uncovered_tools.example"
 	gap := `
 data "pluto_policy_uncovered_tools" "example" {
@@ -234,11 +234,11 @@ check "no_uncovered_tools" {
 	resource.Test(t, resource.TestCase{
 		ProtoV6ProviderFactories: providers(),
 		Steps: []resource.TestStep{{
-			Config: definitionConfig(srv.URL, "Block AI browsers", gap),
+			Config: definitionConfig(srv.URL, "Example policy", gap),
 			Check: resource.ComposeTestCheckFunc(
 				resource.TestCheckResourceAttr(data, "tools.#", "1"),
-				resource.TestCheckResourceAttr(data, "tools.0.name", "Atlas"),
-				resource.TestCheckResourceAttr(data, "tools.0.category", "AI Browsers"),
+				resource.TestCheckResourceAttr(data, "tools.0.name", "Example tool"),
+				resource.TestCheckResourceAttr(data, "tools.0.category", "Example category"),
 			),
 		}},
 	})

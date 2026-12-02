@@ -157,8 +157,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return json.Unmarshal(raw, out)
 }
 
-// A definition is a policy as the dashboard's editor reads and writes it. The provider passes it
-// through as raw JSON and reads only the id and version Pluto assigns.
+// A definition is passed through as raw JSON; only its id and version are read.
 
 type definitionBody struct {
 	Policy    json.RawMessage `json:"policy"`
@@ -223,7 +222,7 @@ func (c *Client) NormalizeDefinition(ctx context.Context, definition json.RawMes
 	return out.Policy, c.do(ctx, http.MethodPost, definitions+"/normalize", definitionBody{Policy: definition}, &out)
 }
 
-// UncoveredTool is a tool a policy could block that no enabled policy enforces yet.
+// UncoveredTool is a tool a policy could block that no enabled policy blocks yet.
 type UncoveredTool struct {
 	Name     string `json:"name" tfsdk:"name"`
 	Category string `json:"category" tfsdk:"category"`

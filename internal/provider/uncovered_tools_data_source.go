@@ -29,8 +29,7 @@ func (d *uncoveredToolsDataSource) Metadata(_ context.Context, req datasource.Me
 
 func (d *uncoveredToolsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "The tools a policy could block that no enabled policy enforces yet, " +
-			"such as a tool added to the catalog since the policy was written.",
+		Description: "Tools a policy could block that no enabled policy blocks yet.",
 		Attributes: map[string]schema.Attribute{
 			"policy_id": schema.StringAttribute{Required: true},
 			"tools": schema.ListNestedAttribute{

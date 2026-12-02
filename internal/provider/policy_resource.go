@@ -42,21 +42,18 @@ func (r *policyResource) Metadata(_ context.Context, req resource.MetadataReques
 func (r *policyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		Version:     1,
-		Description: "A Pluto policy, defined exactly as the dashboard's policy editor saves it.",
+		Description: "A Pluto policy.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"definition": schema.StringAttribute{
-				Required: true,
-				Description: "The policy as JSON, in the shape the dashboard's policy editor reads and writes. " +
-					"Pluto validates it with the editor's own rules. Import a policy built in the dashboard " +
-					"to get a definition to start from.",
+				Required:    true,
+				Description: "JSON.",
 			},
 			"version": schema.StringAttribute{
-				Computed:    true,
-				Description: "Pluto's version of the policy, sent back on update so a newer change isn't overwritten.",
+				Computed: true,
 			},
 		},
 	}
