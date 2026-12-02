@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (Unreleased)
+
+### Breaking changes
+
+- `pluto_policy` takes one JSON `definition`.
+- The 0.1 resource is now `pluto_policy_legacy`. Move existing resources with
+  `moved { from = pluto_policy.<name>  to = pluto_policy_legacy.<name> }` (Terraform 1.8 or later).
+
+### Added
+
+- `pluto_policy_uncovered_tools` data source.
+
+## 0.1.2
 
 ### Added
 

@@ -2,20 +2,15 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"slices"
+	"reflect"
 
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -23,68 +18,19 @@ import (
 )
 
 var (
-	_ resource.ResourceWithConfigure   = &policyResource{}
-	_ resource.ResourceWithImportState = &policyResource{}
+	_ resource.ResourceWithConfigure    = &policyResource{}
+	_ resource.ResourceWithImportState  = &policyResource{}
+	_ resource.ResourceWithUpgradeState = &policyResource{}
 )
-
-var selectorType = types.ObjectType{AttrTypes: map[string]attr.Type{
-	"type":   types.StringType,
-	"values": types.SetType{ElemType: types.StringType},
-}}
-
-var conditionType = types.ObjectType{AttrTypes: map[string]attr.Type{
-	"field":     types.StringType,
-	"values":    types.SetType{ElemType: types.StringType},
-	"connector": types.StringType,
-}}
-
-var conditionGroupType = types.ObjectType{AttrTypes: map[string]attr.Type{
-	"enforcement_tool": types.StringType,
-	"mdm_target":       types.StringType,
-	"selection_mode":   types.StringType,
-	"conditions":       types.ListType{ElemType: conditionType},
-}}
-
-// explicit is the selection mode the API uses when a group names none.
-const explicit = "explicit"
 
 type policyResource struct {
 	client *client.Client
 }
 
 type policyModel struct {
-	ID              types.String `tfsdk:"id"`
-	Name            types.String `tfsdk:"name"`
-	Description     types.String `tfsdk:"description"`
-	Category        types.String `tfsdk:"category"`
-	PolicyType      types.String `tfsdk:"policy_type"`
-	EnforcementTool types.String `tfsdk:"enforcement_tool"`
-	Enabled         types.Bool   `tfsdk:"enabled"`
-	CustomMessage   types.String `tfsdk:"custom_message"`
-	NotifyEndUser   types.Bool   `tfsdk:"notify_end_user"`
-	Tools           types.Set    `tfsdk:"tools"`
-	TargetedScopes  types.List   `tfsdk:"targeted_scopes"`
-	ConditionGroups types.List   `tfsdk:"condition_groups"`
-	AutoUpdate      types.Bool   `tfsdk:"auto_update"`
-	ManagedBy       types.String `tfsdk:"managed_by"`
-}
-
-type selectorModel struct {
-	Type   types.String `tfsdk:"type"`
-	Values []string     `tfsdk:"values"`
-}
-
-type conditionGroupModel struct {
-	EnforcementTool types.String     `tfsdk:"enforcement_tool"`
-	MdmTarget       types.String     `tfsdk:"mdm_target"`
-	SelectionMode   types.String     `tfsdk:"selection_mode"`
-	Conditions      []conditionModel `tfsdk:"conditions"`
-}
-
-type conditionModel struct {
-	Field     types.String `tfsdk:"field"`
-	Values    []string     `tfsdk:"values"`
-	Connector types.String `tfsdk:"connector"`
+	ID         types.String `tfsdk:"id"`
+	Definition types.String `tfsdk:"definition"`
+	Version    types.String `tfsdk:"version"`
 }
 
 func NewPolicyResource() resource.Resource { return &policyResource{} }
@@ -94,82 +40,20 @@ func (r *policyResource) Metadata(_ context.Context, req resource.MetadataReques
 }
 
 func (r *policyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
-	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
+		Version:     1,
 		Description: "A Pluto policy.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
-			"name":        schema.StringAttribute{Required: true},
-			"description": schema.StringAttribute{Optional: true},
-			"category": schema.StringAttribute{
-				Required:      true,
-				Description:   "Changing it replaces the policy.",
-				PlanModifiers: replace,
+			"definition": schema.StringAttribute{
+				Required:    true,
+				Description: "JSON.",
 			},
-			"policy_type": schema.StringAttribute{
-				Required: true,
-			},
-			"enforcement_tool": schema.StringAttribute{
-				Optional:      true,
-				Description:   "Required unless condition_groups name the integrations. Changing it replaces the policy.",
-				PlanModifiers: replace,
-			},
-			"enabled":         schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
-			"custom_message":  schema.StringAttribute{Optional: true},
-			"notify_end_user": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
-			"tools": schema.SetAttribute{
-				Optional:      true,
-				Computed:      true,
-				ElementType:   types.StringType,
-				Description:   "Omit to leave the stored value unchanged.",
-				PlanModifiers: []planmodifier.Set{setplanmodifier.UseStateForUnknown()},
-			},
-			"managed_by": schema.StringAttribute{
-				Computed:    true,
-				Default:     stringdefault.StaticString(client.ManagedBy),
-				Description: "Always \"terraform\".",
-			},
-			"targeted_scopes": schema.ListNestedAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "Omit to leave the stored value unchanged.",
-				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
-				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"type":   schema.StringAttribute{Required: true},
-					"values": schema.SetAttribute{Required: true, ElementType: types.StringType},
-				}},
-			},
-			"auto_update": schema.BoolAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "Re-apply the policy when what its conditions match changes. Omit to leave the stored value unchanged.",
-				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
-			},
-			"condition_groups": schema.ListNestedAttribute{
-				Optional:      true,
-				Computed:      true,
-				Description:   "Conditions that select what the policy applies to, used in place of tools. Omit to leave the stored value unchanged.",
-				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
-				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"enforcement_tool": schema.StringAttribute{Required: true, Description: "The integration that enforces this group."},
-					"mdm_target":       schema.StringAttribute{Optional: true, Description: "Where inside the integration the group applies."},
-					"selection_mode": schema.StringAttribute{
-						Optional: true,
-						Computed: true,
-						Default:  stringdefault.StaticString(explicit),
-					},
-					"conditions": schema.ListNestedAttribute{
-						Required: true,
-						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-							"field":     schema.StringAttribute{Required: true},
-							"values":    schema.SetAttribute{Required: true, ElementType: types.StringType},
-							"connector": schema.StringAttribute{Optional: true, Description: "Leave it out on the first condition."},
-						}},
-					},
-				}},
+			"version": schema.StringAttribute{
+				Computed: true,
 			},
 		},
 	}
@@ -182,21 +66,17 @@ func (r *policyResource) Configure(_ context.Context, req resource.ConfigureRequ
 }
 
 func (r *policyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	var plan, cfg policyModel
+	var plan policyModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
-	body := toAPI(ctx, plan, cfg, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	created, err := r.client.CreatePolicy(ctx, body)
+	saved, err := r.client.CreateDefinition(ctx, json.RawMessage(plan.Definition.ValueString()))
 	if err != nil {
 		resp.Diagnostics.AddError("Creating Pluto policy failed", err.Error())
 		return
 	}
-	wanted := plan.Enabled
-	resp.Diagnostics.Append(fromAPI(ctx, created, &plan)...)
-	keepEnabled(wanted, &plan, &resp.Diagnostics)
+	plan.ID, plan.Version = types.StringValue(saved.ID), types.StringValue(saved.Version)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -206,7 +86,7 @@ func (r *policyResource) Read(ctx context.Context, req resource.ReadRequest, res
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	p, err := r.client.GetPolicy(ctx, state.ID.ValueString())
+	saved, err := r.client.GetDefinition(ctx, state.ID.ValueString())
 	if errors.Is(err, client.ErrNotFound) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -215,30 +95,52 @@ func (r *policyResource) Read(ctx context.Context, req resource.ReadRequest, res
 		resp.Diagnostics.AddError("Reading Pluto policy failed", err.Error())
 		return
 	}
-	resp.Diagnostics.Append(fromAPI(ctx, p, &state)...)
+	definition, d := r.differs(ctx, state.Definition, saved.Policy)
+	resp.Diagnostics.Append(d...)
+	if definition != nil {
+		state.Definition = types.StringValue(string(definition))
+	}
+	state.Version = types.StringValue(saved.Version)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 
+// differs returns Pluto's definition when it differs from the one in state, and nil when Pluto reads
+// both the same. Pluto decides that: both go through its normalize, which writes out its defaults.
+func (r *policyResource) differs(ctx context.Context, known types.String, read json.RawMessage) (json.RawMessage, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	theirs, err := r.client.NormalizeDefinition(ctx, read)
+	if err != nil {
+		diags.AddError("Reading Pluto policy failed", err.Error())
+		return nil, diags
+	}
+	if known.IsNull() || known.IsUnknown() {
+		return theirs, diags
+	}
+	ours, err := r.client.NormalizeDefinition(ctx, json.RawMessage(known.ValueString()))
+	if err != nil {
+		diags.AddError("Reading Pluto policy failed", err.Error())
+		return nil, diags
+	}
+	var a, b any
+	if json.Unmarshal(ours, &a) == nil && json.Unmarshal(theirs, &b) == nil && reflect.DeepEqual(a, b) {
+		return nil, diags
+	}
+	return theirs, diags
+}
+
 func (r *policyResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan, cfg policyModel
+	var plan, state policyModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	resp.Diagnostics.Append(req.Config.Get(ctx, &cfg)...)
-	body := toAPI(ctx, plan, cfg, &resp.Diagnostics)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	updated, err := r.client.UpdatePolicy(ctx, plan.ID.ValueString(), body)
+	saved, err := r.client.UpdateDefinition(ctx, state.ID.ValueString(), state.Version.ValueString(), json.RawMessage(plan.Definition.ValueString()))
 	if err != nil {
 		resp.Diagnostics.AddError("Updating Pluto policy failed", err.Error())
 		return
 	}
-	wanted, groups := plan.Enabled, plan.ConditionGroups
-	resp.Diagnostics.Append(fromAPI(ctx, updated, &plan)...)
-	keepEnabled(wanted, &plan, &resp.Diagnostics)
-	// Pluto applies new condition groups after it responds, so the response still holds the old ones.
-	if !cfg.ConditionGroups.IsNull() {
-		plan.ConditionGroups = groups
-	}
+	plan.Version = types.StringValue(saved.Version)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -248,7 +150,7 @@ func (r *policyResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.client.DeletePolicy(ctx, state.ID.ValueString()); err != nil {
+	if err := r.client.DeleteDefinition(ctx, state.ID.ValueString()); err != nil {
 		resp.Diagnostics.AddError("Deleting Pluto policy failed", err.Error())
 	}
 }
@@ -257,134 +159,11 @@ func (r *policyResource) ImportState(ctx context.Context, req resource.ImportSta
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
-// keepEnabled handles a policy Pluto saved disabled although the plan enables it. Terraform requires
-// the planned value in state, and an error would taint a new policy, so this warns instead: the next
-// refresh reads the policy as disabled and the plan shows it as drift until it can be enabled.
-func keepEnabled(wanted types.Bool, m *policyModel, diags *diag.Diagnostics) {
-	if wanted.ValueBool() && !m.Enabled.ValueBool() {
-		m.Enabled = wanted
-		diags.AddWarning("Pluto saved the policy disabled",
-			"Pluto saves a policy disabled until the integration that enforces it is connected. "+
-				"Connect it in Pluto, then apply again.")
-	}
-}
-
-// toAPI builds the write body from the plan. A list left out of the configuration is not sent, which
-// leaves the stored value alone: the plan holds the prior state there, and sending it back would
-// return stale values, or tools beside condition groups, which the API refuses.
-func toAPI(ctx context.Context, m, cfg policyModel, diags *diag.Diagnostics) client.Policy {
-	p := client.Policy{
-		Name:            m.Name.ValueString(),
-		Description:     m.Description.ValueStringPointer(),
-		Category:        m.Category.ValueString(),
-		PolicyType:      m.PolicyType.ValueString(),
-		EnforcementTool: m.EnforcementTool.ValueStringPointer(),
-		Enabled:         m.Enabled.ValueBool(),
-		CustomMessage:   m.CustomMessage.ValueStringPointer(),
-		NotifyEndUser:   m.NotifyEndUser.ValueBool(),
-	}
-	if !cfg.Tools.IsNull() {
-		var names []string
-		diags.Append(m.Tools.ElementsAs(ctx, &names, false)...)
-		tools := make([]client.Tool, 0, len(names))
-		for _, n := range names {
-			tools = append(tools, client.Tool{Type: "tool", DisplayName: n})
-		}
-		p.SelectedTools = &tools
-	}
-	if !cfg.TargetedScopes.IsNull() {
-		var selectors []selectorModel
-		diags.Append(m.TargetedScopes.ElementsAs(ctx, &selectors, false)...)
-		p.TargetedScopes = make([]client.Selector, 0, len(selectors))
-		for _, s := range selectors {
-			p.TargetedScopes = append(p.TargetedScopes, client.Selector{Type: s.Type.ValueString(), Values: s.Values})
-		}
-	}
-	if !cfg.AutoUpdate.IsNull() {
-		p.AutoUpdate = m.AutoUpdate.ValueBoolPointer()
-	}
-	if !cfg.ConditionGroups.IsNull() {
-		var groups []conditionGroupModel
-		diags.Append(m.ConditionGroups.ElementsAs(ctx, &groups, false)...)
-		out := make([]client.ConditionGroup, 0, len(groups))
-		for _, g := range groups {
-			conditions := make([]client.Condition, 0, len(g.Conditions))
-			for _, c := range g.Conditions {
-				conditions = append(conditions, client.Condition{
-					Field: c.Field.ValueString(), Values: c.Values, Connector: c.Connector.ValueStringPointer(),
-				})
-			}
-			out = append(out, client.ConditionGroup{
-				Conditions:      conditions,
-				EnforcementTool: g.EnforcementTool.ValueString(),
-				MdmTarget:       g.MdmTarget.ValueStringPointer(),
-				SelectionMode:   g.SelectionMode.ValueStringPointer(),
-			})
-			// Without enforcement_tool, the policy is enforced by the integrations its groups name.
-			if p.EnforcementTool == nil && !slices.Contains(p.EnforcementTools, g.EnforcementTool.ValueString()) {
-				p.EnforcementTools = append(p.EnforcementTools, g.EnforcementTool.ValueString())
-			}
-		}
-		p.ConditionGroups = &out
-	}
-	return p
-}
-
-func fromAPI(ctx context.Context, p *client.Policy, m *policyModel) diag.Diagnostics {
-	var diags diag.Diagnostics
-	m.ID = types.StringValue(p.ID)
-	m.Name = types.StringValue(p.Name)
-	m.Description = types.StringPointerValue(p.Description)
-	m.Category = types.StringValue(p.Category)
-	m.PolicyType = types.StringValue(p.PolicyType)
-	m.EnforcementTool = types.StringPointerValue(p.EnforcementTool)
-	m.Enabled = types.BoolValue(p.Enabled)
-	m.CustomMessage = types.StringPointerValue(p.CustomMessage)
-	m.NotifyEndUser = types.BoolValue(p.NotifyEndUser)
-	m.ManagedBy = types.StringPointerValue(p.ManagedBy)
-	m.AutoUpdate = types.BoolValue(p.AutoUpdate != nil && *p.AutoUpdate)
-
-	names := []string{}
-	if p.SelectedTools != nil {
-		for _, t := range *p.SelectedTools {
-			names = append(names, t.DisplayName)
-		}
-	}
-	tools, d := types.SetValueFrom(ctx, types.StringType, names)
-	diags.Append(d...)
-	m.Tools = tools
-
-	selectors := make([]selectorModel, 0, len(p.TargetedScopes))
-	for _, s := range p.TargetedScopes {
-		selectors = append(selectors, selectorModel{Type: types.StringValue(s.Type), Values: s.Values})
-	}
-	scopes, d := types.ListValueFrom(ctx, selectorType, selectors)
-	diags.Append(d...)
-	m.TargetedScopes = scopes
-
-	groups := []conditionGroupModel{}
-	if p.ConditionGroups != nil {
-		for _, g := range *p.ConditionGroups {
-			conditions := make([]conditionModel, 0, len(g.Conditions))
-			for _, c := range g.Conditions {
-				conditions = append(conditions, conditionModel{
-					Field: types.StringValue(c.Field), Values: c.Values, Connector: types.StringPointerValue(c.Connector),
-				})
-			}
-			mode := explicit
-			if g.SelectionMode != nil {
-				mode = *g.SelectionMode
-			}
-			groups = append(groups, conditionGroupModel{
-				EnforcementTool: types.StringValue(g.EnforcementTool),
-				MdmTarget:       types.StringPointerValue(g.MdmTarget),
-				SelectionMode:   types.StringValue(mode),
-				Conditions:      conditions,
-			})
-		}
-	}
-	conditionGroups, d := types.ListValueFrom(ctx, conditionGroupType, groups)
-	diags.Append(d...)
-	m.ConditionGroups = conditionGroups
-	return diags
+// UpgradeState refuses state written by provider 0.1, whose pluto_policy is now pluto_policy_legacy.
+func (r *policyResource) UpgradeState(context.Context) map[int64]resource.StateUpgrader {
+	return map[int64]resource.StateUpgrader{0: {StateUpgrader: func(_ context.Context, _ resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse) {
+		resp.Diagnostics.AddError("pluto_policy changed format in provider 0.2",
+			"Rename this resource to pluto_policy_legacy and add a moved block from pluto_policy, "+
+				"or replace it with the new pluto_policy and import the policy by its id.")
+	}}}
 }

@@ -17,58 +17,9 @@ A Pluto policy.
 
 ### Required
 
-- `category` (String) Changing it replaces the policy.
-- `name` (String)
-- `policy_type` (String)
-
-### Optional
-
-- `auto_update` (Boolean) Re-apply the policy when what its conditions match changes. Omit to leave the stored value unchanged.
-- `condition_groups` (Attributes List) Conditions that select what the policy applies to, used in place of tools. Omit to leave the stored value unchanged. (see [below for nested schema](#nestedatt--condition_groups))
-- `custom_message` (String)
-- `description` (String)
-- `enabled` (Boolean)
-- `enforcement_tool` (String) Required unless condition_groups name the integrations. Changing it replaces the policy.
-- `notify_end_user` (Boolean)
-- `targeted_scopes` (Attributes List) Omit to leave the stored value unchanged. (see [below for nested schema](#nestedatt--targeted_scopes))
-- `tools` (Set of String) Omit to leave the stored value unchanged.
+- `definition` (String) JSON.
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `managed_by` (String) Always "terraform".
-
-<a id="nestedatt--condition_groups"></a>
-### Nested Schema for `condition_groups`
-
-Required:
-
-- `conditions` (Attributes List) (see [below for nested schema](#nestedatt--condition_groups--conditions))
-- `enforcement_tool` (String) The integration that enforces this group.
-
-Optional:
-
-- `mdm_target` (String) Where inside the integration the group applies.
-- `selection_mode` (String)
-
-<a id="nestedatt--condition_groups--conditions"></a>
-### Nested Schema for `condition_groups.conditions`
-
-Required:
-
-- `field` (String)
-- `values` (Set of String)
-
-Optional:
-
-- `connector` (String) Leave it out on the first condition.
-
-
-
-<a id="nestedatt--targeted_scopes"></a>
-### Nested Schema for `targeted_scopes`
-
-Required:
-
-- `type` (String)
-- `values` (Set of String)
+- `version` (String)
